@@ -1,6 +1,7 @@
 package com.iscs.ratingbunny
 
 import cats.Parallel
+import scala.concurrent.duration.*
 import cats.effect.{Async, Resource, Sync}
 import cats.implicits.*
 import com.comcast.ip4s.*
@@ -11,6 +12,7 @@ import com.iscs.ratingbunny.messaging.EmailJob
 import com.iscs.ratingbunny.repos.HistoryRepo
 import com.iscs.ratingbunny.routes.{
   AuthRoutes,
+  ContactLimiter,
   EmailContactRoutes,
   FetchImageRoutes,
   HelcimRoutes,
@@ -155,6 +157,7 @@ object Server:
       authSvc      <- getAuthSvc(db, publishEmailJob, billingWorkflow, trialConfig)
       loginSvc     <- getLoginSvc(db, token)
       emailSvc     <- getEmailSvc(db, publishEmailJob)
+      contactLimit <- ContactLimiter.make[F](max = 2, window = 1.hour)
       userRepo     <- getUserRepoSvc(db)
       passwordReset <- getPasswordResetSvc(db, token, emailService)
       trialSvc     <- getTrialSvc(db, userRepo, billingWorkflow)
@@ -168,7 +171,7 @@ object Server:
         s"/api/$apiVersion" ->
           (FetchImageRoutes.httpRoutes(fetchSvc) <+>
             HelcimRoutes.httpRoutes(client, helcimApiToken, redis) <+>
-            EmailContactRoutes.httpRoutes(emailSvc) <+>
+            EmailContactRoutes.httpRoutes(emailSvc, contactLimit) <+>
             ImdbRoutes.publicRoutes(imdbSvc, historyRepo, jwtSecretKey) <+>
             TitleRangesRoutes.httpRoutes(rangesSvc) <+>
             PoolSvcRoutes.httpRoutes(poolSvc) <+>
